@@ -1,0 +1,3197 @@
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local StarterPlayer = game:GetService("StarterPlayer")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+local mouse = player:GetMouse()
+local env = getgenv()
+
+-- Clean up previous versions and patches.
+for _, key in ipairs({
+    "GEARSFullCleanup",
+    "GEARSBlowerCleanup",
+    "GEARSBombUpdateCleanup",
+}) do
+    if type(env[key]) == "function" then
+        pcall(env[key])
+        env[key] = nil
+    end
+end
+
+for _, name in ipairs({"NovaCircleUI", "GEARSUI", "GEARSJetpackUI"}) do
+    local old = playerGui:FindFirstChild(name)
+    if old then old:Destroy() end
+end
+
+local CONFIG = {
+    Speed = 42,
+    FlightSpeed = 60,
+    GravityScale = 0.35,
+    DoubleGravityScale = 0.15,
+    JumpPower = 150,
+    
+    GrappleRange = 250,
+    GrappleSpeed = 65,
+    GrappleTimeout = 5,
+
+    CarpetScale = 1.5,
+    BroomScale = 1,
+    PegasusHoldScale = 0.6,  -- Small when held in hand
+    PegasusRideScale = 2.2,  -- Big when riding
+    PegasusSeatDepth = 0.22, -- Raise/lower the Pegasus under you
+
+    BroomOffset = CFrame.new(0, -1.4, 0)
+        * CFrame.Angles(0, 0, math.rad(90)),
+    CarpetOffset = CFrame.new(0, -1.6, 0),
+
+    SleighScale = 0.5,       -- Make this smaller for a smaller sleigh
+    SleighSeatDepth = 0.05,  -- Raise/lower the sleigh under you
+
+    JetpackScale = 1,
+    JetpackOffset = CFrame.new(0, 0, 1)
+        * CFrame.Angles(0, math.rad(180), 0),
+
+    BombHoldTime = 0.35,
+    BombFuse = 3,
+    MaxBombs = 24,
+    BombGripTurn = 0,       -- Turn the held bomb: 0, 90, 180, -90
+    BombGripFlip = false,   -- true if the face is pointing down
+
+    WaterRange = 500,
+    WaterRadius = 18,       -- Size of the water ball
+    WaterLifetime = 20,     -- Seconds before the water disappears
+    WaterCooldown = 0.5,
+    MaxWaterBalls = 6,
+    WaterShotSpeed = 200,
+    WaterJumpBoost = 130,   -- Jump boost while in the water
+
+    BlowerSpeed = 55,       -- How fast the blower pushes you
+    BlowerOrbRate = 0.05,   -- Seconds between orbs
+
+    TrowelRange = 100,
+    BrickLifetime = 30,     -- Seconds before a wall disappears
+    MaxWalls = 30,
+
+    ColaDuration = 20,      -- Seconds of speed boost
+    ColaMultiplier = 2,
+    DrinkTime = 1.6,
+
+    BurgerJumpMultiplier = 2.2,
+    BurgerDuration = 30,
+    PizzaSpeedMultiplier = 1.7,
+    PizzaJumpMultiplier = 1.7,
+    PizzaDuration = 25,
+    EatTime = 1.8,
+
+    TomatoSpeed = 85,
+    TomatoCooldown = 0.6,
+    SplatLifetime = 6,
+
+    UmbrellaSpeed = 70,     -- Speed while in the air
+    UmbrellaJump = 55,      -- Boost for each jump in the air
+
+    CloakDepth = 40,        -- How far under the ground your real body is
+    TeleportRange = 2000,
+    GravityBombScale = 0,   -- 0 = no gravity at all
+}
+
+-- IMAGE: asset ids for the UI and the buttons
+local UI_IMAGE = "rbxthumb://type=Asset&id=14811959372&w=420&h=420"
+local BUTTON_IMAGE = "rbxthumb://type=Asset&id=5671608031&w=420&h=420"
+
+local GEARS = {
+    {Name = "Rainbow Carpet", Id = 225921000, Kind = "Carpet"},
+    {Name = "Speed Coil", Id = 99119158, Kind = "Speed"},
+    {Name = "Gravity Coil", Id = 16688968, Kind = "Gravity"},
+    {Name = "Spevity Coil", Id = 12751718391, Kind = "Spevity"},
+    {Name = "Double Gravity Coil", Id = 17139200355, Kind = "DoubleGravity"},
+    {Name = "Grappling Hook", Id = 30393548, Kind = "Grapple"},
+    {Name = "Jetpack", Id = 3127909729, Kind = "Jetpack"},
+    {Name = "Bomb", Id = 575782981, Kind = "Bomb"},
+    {Name = "Broom", Id = 11507793627, Kind = "Broom"},
+    {Name = "Pegasus", Id = 201024005, Kind = "Pegasus"},
+    {Name = "Waterbow", Id = 240327900, Kind = "Water"},
+    {Name = "Hair Blower", Id = 11463918543, Kind = "Blower"},
+    {Name = "Golden Carpet", Id = 1026892141, Kind = "GoldCarpet"},
+    {Name = "Trowel", Id = 9110705916, Kind = "Trowel"},
+    {Name = "Bloxy Cola", Id = 166890412, Kind = "Cola"},
+    {Name = "Umbrella", Id = 256963177, Kind = "Umbrella"},
+    {Name = "Body Swap", Id = 98602379582276, Kind = "Swap"},
+    {Name = "Cloak", Id = 5515448673, Kind = "Cloak"},
+    {Name = "Sleigh", Id = 126551004041772, Kind = "Sleigh"},
+    {Name = "Teleport", Id = 109051447448250, Kind = "Teleport"},
+    {Name = "Gravity Bomb", Id = 3744475435, Kind = "GravityBomb"},
+    {Name = "Tomato", Id = 15175519385, Kind = "Tomato"},
+    {Name = "Burger", Id = 10850988173, Kind = "Burger"},
+    {Name = "Pizza", Id = 175696937, Kind = "Pizza"},
+}
+
+local PER_PAGE = 12
+
+local COLORS = {
+    Background = Color3.fromRGB(25, 27, 29),
+    Surface = Color3.fromRGB(39, 41, 44),
+    Border = Color3.fromRGB(77, 81, 87),
+    Text = Color3.fromRGB(240, 242, 245),
+    Muted = Color3.fromRGB(160, 165, 173),
+    Accent = Color3.fromRGB(78, 151, 255),
+    Gold = Color3.fromRGB(255, 215, 0),
+    KawaiiPink = Color3.fromRGB(255, 170, 205),
+    PinkBorder = Color3.fromRGB(255, 105, 180),
+    PinkText = Color3.fromRGB(95, 25, 60),
+    ChristmasRed = Color3.fromRGB(225, 40, 40),
+    ChristmasGreen = Color3.fromRGB(40, 175, 75),
+    Tomato = Color3.fromRGB(200, 25, 20),
+}
+
+local alive = true
+local connections = {}
+local states = {}
+local cache = {}
+local slots = {}
+local bombs = {}
+local flashes = {}
+local waterBalls = {}
+local waterCount = {}
+local walls = {}
+local outlines = {}
+local swapSession
+
+local activeCharacter
+local lastEquipped
+local generation = 0
+local cameraConnection
+local deathConnection
+
+-- Speed boost (cola, pizza) and jump boost (burger, pizza)
+local colaUntil = 0
+local colaMultiplier = 1
+local colaHumanoid
+local colaApplied
+local jumpUntil = 0
+local jumpMultiplier = 1
+local jumpHumanoid
+
+local armBusy = false
+local currentPage = 1
+
+for i = 1, #GEARS do
+    states[i] = {
+        Enabled = false,
+        Loading = false,
+        Version = 0,
+        Connections = {},
+    }
+end
+
+local function make(className, properties, parent)
+    local object = Instance.new(className)
+    for key, value in pairs(properties) do
+        object[key] = value
+    end
+    object.Parent = parent
+    return object
+end
+
+local function connect(signal, callback)
+    local connection = signal:Connect(callback)
+    table.insert(connections, connection)
+    return connection
+end
+
+local function circle(object)
+    make("UICorner", {
+        CornerRadius = UDim.new(1, 0),
+    }, object)
+
+    make("UIStroke", {
+        Color = COLORS.Border,
+        Thickness = 1,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    }, object)
+end
+
+local gui = make("ScreenGui", {
+    Name = "GEARSUI",
+    ResetOnSpawn = false,
+    IgnoreGuiInset = true,
+    DisplayOrder = 100,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+}, playerGui)
+
+local effects = make("Folder", {
+    Name = "GEARSLocalEffects",
+}, workspace)
+
+local builds = make("Folder", {
+    Name = "GEARSBricks",
+}, workspace)
+
+local panel = make("ImageLabel", { -- IMAGE
+    BackgroundTransparency = 1,
+    Image = UI_IMAGE,
+    ScaleType = Enum.ScaleType.Crop,
+    BorderSizePixel = 0,
+    ClipsDescendants = true,
+}, gui)
+circle(panel)
+panel.UIStroke.Thickness = 2
+
+local ring = make("Frame", {
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.fromScale(0.4, 0.4),
+    BackgroundTransparency = 1,
+}, panel)
+circle(ring)
+
+local title = make("TextLabel", {
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.44),
+    Size = UDim2.fromScale(0.38, 0.13),
+    BackgroundTransparency = 1,
+    Text = "GEARS",
+    TextColor3 = COLORS.Text,
+    TextSize = 25,
+    Font = Enum.Font.GothamBold,
+    Active = true,
+}, panel)
+
+local status = make("TextLabel", {
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.57),
+    Size = UDim2.fromScale(0.31, 0.15),
+    BackgroundTransparency = 1,
+    Text = "Tap a gear\nON adds • OFF removes",
+    TextColor3 = COLORS.Muted,
+    TextSize = 11,
+    TextWrapped = true,
+    Font = Enum.Font.Gotham,
+}, panel)
+
+local function say(text)
+    if alive then status.Text = text end
+end
+
+local function button(parent, text, size, position)
+    local object = make("ImageButton", { -- IMAGE
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Size = size,
+        Position = position,
+        BackgroundTransparency = 1,
+        Image = BUTTON_IMAGE,
+        ScaleType = Enum.ScaleType.Crop,
+        BorderSizePixel = 0,
+        Active = true,
+    }, parent)
+    circle(object)
+
+    if text ~= "" then -- IMAGE: ImageButton has no text, so add a label
+        make("TextLabel", {
+            Size = UDim2.fromScale(1, 1),
+            BackgroundTransparency = 1,
+            Text = text,
+            TextColor3 = COLORS.Text,
+            TextSize = 18,
+            Font = Enum.Font.GothamBold,
+        }, object)
+    end
+
+    return object
+end
+
+local launcher = button(
+    gui, "",
+    UDim2.fromOffset(54, 54),
+    UDim2.fromOffset(0, 0)
+)
+launcher.AnchorPoint = Vector2.zero
+launcher.ZIndex = 10
+launcher.UIStroke.Color = COLORS.Accent
+launcher.UIStroke.Thickness = 2
+
+local previous = button(
+    panel, "<",
+    UDim2.fromScale(0.085, 0.085),
+    UDim2.fromScale(0.37, 0.945)
+)
+
+local nextPage = button(
+    panel, ">",
+    UDim2.fromScale(0.085, 0.085),
+    UDim2.fromScale(0.63, 0.945)
+)
+
+local pageLabel = make("TextLabel", {
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.945),
+    Size = UDim2.fromScale(0.1, 0.07),
+    BackgroundTransparency = 1,
+    Text = "1",
+    TextColor3 = COLORS.Text,
+    TextSize = 16,
+    Font = Enum.Font.GothamBold,
+}, panel)
+
+local function showPage(page)
+    local pages = math.ceil(#GEARS / PER_PAGE)
+    currentPage = (page - 1) % pages + 1
+    pageLabel.Text = tostring(currentPage)
+
+    for index, slot in ipairs(slots) do
+        slot.Button.Visible =
+            math.ceil(index / PER_PAGE) == currentPage
+    end
+end
+
+connect(previous.Activated, function()
+    showPage(currentPage - 1)
+    say("Page " .. currentPage)
+end)
+
+connect(nextPage.Activated, function()
+    showPage(currentPage + 1)
+    say("Page " .. currentPage)
+end)
+
+local function refresh()
+    if not alive then return end
+    for index, slot in ipairs(slots) do
+        local state = states[index]
+        slot.State.Text = state.Loading and "LOADING"
+            or state.Enabled and "ON" or "OFF"
+        slot.State.TextColor3 = COLORS.PinkText
+        slot.Button.UIStroke.Color =
+            state.Enabled and COLORS.Text or COLORS.PinkBorder
+        slot.Button.UIStroke.Thickness = state.Enabled and 3 or 1
+    end
+end
+
+local function viewport()
+    local camera = workspace.CurrentCamera
+    return camera and camera.ViewportSize or Vector2.new(800, 600)
+end
+
+local function fit()
+    local view = viewport()
+    local diameter = math.max(100, math.min(440, view.X - 20, view.Y - 20))
+    panel.Size = UDim2.fromOffset(diameter, diameter)
+    panel.Position = UDim2.fromOffset(
+        (view.X - diameter) / 2,
+        (view.Y - diameter) / 2
+    )
+    launcher.Position = UDim2.fromOffset(
+        -16,
+        math.clamp(view.Y / 2 - 27, 0, math.max(0, view.Y - 54))
+    )
+end
+
+local function watchCamera()
+    if cameraConnection then cameraConnection:Disconnect() end
+    local camera = workspace.CurrentCamera
+    if camera then
+        cameraConnection =
+            camera:GetPropertyChangedSignal("ViewportSize"):Connect(fit)
+    end
+    fit()
+end
+
+connect(workspace:GetPropertyChangedSignal("CurrentCamera"), watchCamera)
+watchCamera()
+
+local function draggable(handle, target, snap, onTap)
+    local active, pointer, origin
+    local moved = false
+
+    connect(handle.InputBegan, function(input)
+        if active then return end
+        if input.UserInputType ~= Enum.UserInputType.Touch
+            and input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+            return
+        end
+
+        active = input
+        pointer = Vector2.new(input.Position.X, input.Position.Y)
+        origin = Vector2.new(
+            target.Position.X.Offset,
+            target.Position.Y.Offset
+        )
+        moved = false
+    end)
+
+    connect(UIS.InputChanged, function(input)
+        if not active then return end
+        local touch = active.UserInputType == Enum.UserInputType.Touch
+        if touch and input ~= active then return end
+        if not touch
+            and input.UserInputType ~= Enum.UserInputType.MouseMovement then
+            return
+        end
+
+        local delta =
+            Vector2.new(input.Position.X, input.Position.Y) - pointer
+        if not moved and delta.Magnitude <= 7 then return end
+        moved = true
+
+        local view, size = viewport(), target.AbsoluteSize
+        local position = origin + delta
+        local minX = snap and -16 or 0
+        local maxX = math.max(minX, view.X - size.X + (snap and 16 or 0))
+
+        target.Position = UDim2.fromOffset(
+            math.clamp(position.X, minX, maxX),
+            math.clamp(position.Y, 0, math.max(0, view.Y - size.Y))
+        )
+    end)
+
+    connect(UIS.InputEnded, function(input)
+        if not active then return end
+        if active.UserInputType == Enum.UserInputType.Touch then
+            if input ~= active then return end
+        elseif input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+            return
+        end
+        active = nil
+
+        if moved and snap then
+            local view, size = viewport(), target.AbsoluteSize
+            local left =
+                target.Position.X.Offset + size.X / 2 < view.X / 2
+            target.Position = UDim2.fromOffset(
+                left and -16 or view.X - size.X + 16,
+                target.Position.Y.Offset
+            )
+        elseif not moved and onTap then
+            onTap()
+        end
+    end)
+end
+
+draggable(title, panel, false)
+draggable(launcher, launcher, true, function()
+    panel.Visible = not panel.Visible
+end)
+
+local function prepare(part)
+    part.Anchored = false
+    part.CanCollide = false
+    part.CanTouch = false
+    part.CanQuery = false
+    part.Massless = true
+end
+
+local function weld(a, b)
+    make("WeldConstraint", {Part0 = a, Part1 = b}, b)
+end
+
+local function loadAsset(gear)
+    local existing = cache[gear.Id]
+    if existing then
+        while existing.Busy and alive do task.wait() end
+        return alive and existing.Model and existing or nil
+    end
+
+    local entry = {
+        Busy = true,
+        Grip = CFrame.new(0, -1, 0),
+    }
+    cache[gear.Id] = entry
+
+    local success, objects = pcall(function()
+        return game:GetObjects("rbxassetid://" .. gear.Id)
+    end)
+
+    local model
+    if success and type(objects) == "table" then
+        local copied = pcall(function()
+            local source
+            for _, object in ipairs(objects) do
+                source = object:IsA("Tool") and object
+                    or object:FindFirstChildWhichIsA("Tool", true)
+                if source then break end
+            end
+            if source then entry.Grip = source.Grip end
+
+            local parts = {}
+            for _, object in ipairs(source and {source} or objects) do
+                if object:IsA("BasePart") then table.insert(parts, object) end
+                for _, child in ipairs(object:GetDescendants()) do
+                    if child:IsA("BasePart") then table.insert(parts, child) end
+                end
+            end
+
+            local base = parts[1]
+            for _, part in ipairs(parts) do
+                if part.Name == "Handle" then
+                    base = part
+                    break
+                end
+            end
+            if not base then return end
+
+            model = Instance.new("Model")
+            model.Name = "GearVisual"
+
+            for _, original in ipairs(parts) do
+                local copy = original:Clone()
+                if copy then
+                    for _, child in ipairs(copy:GetDescendants()) do
+                        if child.Parent then
+                            local visual =
+                                child:IsA("DataModelMesh")
+                                or child:IsA("Decal")
+                                or child:IsA("Texture")
+                                or child:IsA("SurfaceAppearance")
+                                or child:IsA("Bone")
+                            if not visual then child:Destroy() end
+                        end
+                    end
+
+                    prepare(copy)
+                    copy.CFrame = base.CFrame:ToObjectSpace(original.CFrame)
+                    copy:SetAttribute("OriginalName", original.Name)
+                    copy.Name = original == base and "Handle" or "VisualPart"
+                    copy.Parent = model
+                    if original == base then model.PrimaryPart = copy end
+                end
+            end
+        end)
+
+        for _, object in ipairs(objects) do object:Destroy() end
+        if not copied and model then
+            model:Destroy()
+            model = nil
+        end
+    end
+
+    entry.Busy = false
+    if not model or not model.PrimaryPart or not alive then
+        if model then model:Destroy() end
+        cache[gear.Id] = nil
+        return nil
+    end
+
+    entry.Model = model
+    return entry
+end
+
+-- BOMB: hold it flat in front of the hand, face up
+local function bombGrip(handle)
+    local size = handle.Size
+    local rotation = CFrame.identity
+    local thickness, depth = size.Y, size.Z
+
+    -- Turn the thinnest side so it points up
+    if size.X < size.Y and size.X <= size.Z then
+        rotation = CFrame.Angles(0, 0, math.rad(-90))
+        thickness, depth = size.X, size.Z
+    elseif size.Z < size.Y and size.Z < size.X then
+        rotation = CFrame.Angles(math.rad(90), 0, 0)
+        thickness, depth = size.Z, size.Y
+    end
+
+    if CONFIG.BombGripFlip then
+        rotation = rotation * CFrame.Angles(0, 0, math.rad(180))
+    end
+    rotation = rotation
+        * CFrame.Angles(0, math.rad(CONFIG.BombGripTurn), 0)
+
+    -- Hand sits under the near edge, so the bomb sticks out forward
+    return rotation * CFrame.new(0, -thickness / 2, depth * 0.3)
+end
+
+local function createTool(gear, asset)
+    local tool = Instance.new("Tool")
+    tool.Name = gear.Name
+    tool.CanBeDropped = false
+    tool.RequiresHandle = gear.Kind ~= "Jetpack" and gear.Kind ~= "Pegasus"
+    tool.Grip = asset.Grip
+    tool.TextureId = "rbxthumb://type=Asset&id="
+        .. gear.Id .. "&w=150&h=150"
+    tool:SetAttribute("GearAssetId", gear.Id)
+
+    tool.ToolTip =
+        gear.Kind == "Bomb" and "Click: drop at your feet"
+        or gear.Kind == "Grapple" and "Click a surface; click to release"
+        or (gear.Kind == "Carpet" or gear.Kind == "Jetpack"
+            or gear.Kind == "Broom" or gear.Kind == "GoldCarpet"
+            or gear.Kind == "Sleigh")
+            and "Click to fly; click again to stop"
+        or gear.Kind == "Pegasus" and "Ride it • Click to fly"
+        or gear.Kind == "DoubleGravity" and "Super gravity"
+        or gear.Kind == "Water" and "Click anywhere to shoot water"
+        or gear.Kind == "Blower" and "Click on; click again to turn off"
+        or gear.Kind == "Trowel" and "Click to build a brick wall"
+        or gear.Kind == "Cola" and "Click to drink"
+        or gear.Kind == "Umbrella" and "Jump to go fast in the air"
+        or gear.Kind == "Swap" and "Click someone to swap places"
+        or gear.Kind == "Cloak" and "Hold it to hide from everyone"
+        or gear.Kind == "Teleport" and "Click anywhere to teleport"
+        or gear.Kind == "GravityBomb" and "No gravity while held"
+        or gear.Kind == "Tomato" and "Click to throw"
+        or gear.Kind == "Burger" and "Click to eat: jump boost"
+        or gear.Kind == "Pizza" and "Click to eat: speed + jump"
+        or "Equip to use"
+
+    -- For Pegasus, create a small held version
+    if gear.Kind == "Pegasus" then
+        local visual = asset.Model:Clone()
+        visual.Name = "PegasusHandle"
+        visual:ScaleTo(CONFIG.PegasusHoldScale)  -- SMALL when held
+        
+        -- Set as handle
+        local handle = visual.PrimaryPart
+        if handle then
+            handle.Name = "Handle"
+            handle.Transparency = 0
+            handle.CanCollide = false
+            handle.CanTouch = false
+            handle.CanQuery = false
+            handle.Massless = true
+        end
+        
+        -- Weld all parts together
+        for _, part in ipairs(visual:GetChildren()) do
+            if part:IsA("BasePart") and part ~= handle then
+                part.CanCollide = false
+                part.CanTouch = false
+                part.CanQuery = false
+                part.Massless = true
+                weld(handle, part)
+            end
+        end
+        
+        -- Add to tool
+        for _, part in ipairs(visual:GetChildren()) do
+            part.Parent = tool
+        end
+        visual:Destroy()
+        
+        -- Hold it properly in hand - grip should position it in the hand
+        tool.Grip = CFrame.new(0, -1.5, 0) * CFrame.Angles(0, 0, 0)
+        
+    elseif gear.Kind ~= "Jetpack" then
+        local visual = asset.Model:Clone()
+        local handle = visual.PrimaryPart
+
+        for _, part in ipairs(visual:GetChildren()) do
+            part.Parent = tool
+        end
+        for _, part in ipairs(tool:GetChildren()) do
+            if part:IsA("BasePart") and part ~= handle then weld(handle, part) end
+        end
+        visual:Destroy()
+
+        -- Hold the bomb flat, and make it solid while held
+        if gear.Kind == "Bomb" and handle then
+            tool.Grip = bombGrip(handle)
+
+            for _, part in ipairs(tool:GetChildren()) do
+                if part:IsA("BasePart") then
+                    part.CanCollide = true
+                end
+            end
+        end
+    end
+
+    return tool
+end
+
+-- FIXED: removeWorn must be defined before the functions that call it
+local function removeWorn(state)
+    if state.Worn then state.Worn:Destroy() end
+    state.Worn, state.Exhaust = nil, nil
+end
+
+local function stopEffect(state)
+    local stop = state.Stop
+    state.Stop = nil
+    if stop then pcall(stop) end
+end
+
+local function exhaust(state, enabled)
+    for _, effect in ipairs(state.Exhaust or {}) do
+        if effect.Parent then effect.Enabled = enabled end
+    end
+end
+
+local function wearJetpack(state, character, template)
+    removeWorn(state)
+    local torso = character:FindFirstChild("UpperTorso")
+        or character:FindFirstChild("Torso")
+    if not torso then return end
+
+    local model = template:Clone()
+    model.Name = "GEARSJetpack"
+    model:ScaleTo(CONFIG.JetpackScale)
+    model:PivotTo(torso.CFrame * CONFIG.JetpackOffset)
+
+    for _, part in ipairs(model:GetDescendants()) do
+        if part:IsA("BasePart") then
+            prepare(part)
+            weld(torso, part)
+        end
+    end
+
+    state.Exhaust = {}
+    for _, x in ipairs({-0.55, 0.55}) do
+        local nozzle = make("Part", {
+            Name = "YellowOrangeExhaust",
+            Size = Vector3.new(0.2, 0.2, 0.2),
+            Transparency = 1,
+            CFrame = torso.CFrame * CFrame.new(x, -0.7, 1),
+        }, model)
+        prepare(nozzle)
+        weld(torso, nozzle)
+
+        table.insert(state.Exhaust, make("Fire", {
+            Enabled = false,
+            Color = Color3.fromRGB(255, 225, 35),
+            SecondaryColor = Color3.fromRGB(255, 110, 0),
+            Heat = -6,
+            Size = 3,
+        }, nozzle))
+
+        table.insert(state.Exhaust, make("Smoke", {
+            Enabled = false,
+            Color = Color3.fromRGB(255, 165, 45),
+            Opacity = 0.35,
+            RiseVelocity = -5,
+            Size = 2.5,
+        }, nozzle))
+    end
+
+    model.Parent = character
+    state.Worn = model
+end
+
+local function addFlightTrails(folder, root, kind)
+    local rainbow = kind == "Carpet"
+    local gold = kind == "GoldCarpet"
+    local christmas = kind == "Sleigh"
+
+    local marker = make("Part", {
+        Name = "TrailEmitter",
+        Size = Vector3.new(0.1, 0.1, 0.1),
+        Transparency = 1,
+        CFrame = root.CFrame,
+    }, folder)
+    prepare(marker)
+    weld(root, marker)
+
+    local fancy = rainbow or gold or christmas
+    local count = fancy and 7 or 3
+    local spacing = fancy and 0.5 or 0.32
+
+    for i = 1, count do
+        local x = (i - (count + 1) / 2) * spacing
+        local a = make("Attachment", {
+            Position = Vector3.new(x - 0.13, -1.6, 2),
+        }, marker)
+        local b = make("Attachment", {
+            Position = Vector3.new(x + 0.13, -1.6, 2),
+        }, marker)
+
+        local color = Color3.fromRGB(0, 0, 0)
+        if rainbow then
+            color = Color3.fromHSV((i - 1) / 7, 1, 1)
+        elseif gold then
+            color = i % 2 == 0 and Color3.fromRGB(255, 245, 160)
+                or COLORS.Gold
+        elseif christmas then
+            color = i % 2 == 0 and COLORS.ChristmasGreen
+                or COLORS.ChristmasRed
+        end
+
+        make("Trail", {
+            Attachment0 = a,
+            Attachment1 = b,
+            Color = ColorSequence.new(color),
+            Lifetime = 1.2,
+            MinLength = 0.03,
+            FaceCamera = true,
+            LightEmission = fancy and 1 or 0,
+            LightInfluence = 0,
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 0.08),
+                NumberSequenceKeypoint.new(1, 1),
+            }),
+        }, marker)
+    end
+
+    if gold then
+        make("Sparkles", {
+            SparkleColor = COLORS.Gold,
+        }, marker)
+    elseif christmas then
+        make("Sparkles", {
+            SparkleColor = COLORS.ChristmasGreen,
+        }, marker)
+    end
+end
+
+local function addBlackSmoke(folder, root, count)
+    local marker = make("Part", {
+        Name = "BlackSmokeEmitter",
+        Size = Vector3.new(0.1, 0.1, 0.1),
+        Transparency = 1,
+        CFrame = root.CFrame,
+    }, folder)
+    prepare(marker)
+    weld(root, marker)
+
+    for i = 1, count do
+        local x = (i - (count + 1) / 2) * 0.4
+        local y = -1.5
+        local a = make("Attachment", {
+            Position = Vector3.new(x - 0.1, y, 1.5),
+        }, marker)
+        local b = make("Attachment", {
+            Position = Vector3.new(x + 0.1, y, 1.5),
+        }, marker)
+
+        make("Trail", {
+            Attachment0 = a,
+            Attachment1 = b,
+            Color = ColorSequence.new(Color3.fromRGB(20, 20, 20)),
+            Lifetime = 2.0,
+            MinLength = 0.05,
+            FaceCamera = true,
+            LightEmission = 0,
+            LightInfluence = 0.5,
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 0.1),
+                NumberSequenceKeypoint.new(0.5, 0.4),
+                NumberSequenceKeypoint.new(1, 1),
+            }),
+            Texture = "rbxasset://textures/particles/smoke_main.dds",
+            TextureLength = 2,
+            TextureMode = Enum.TextureMode.Stretch,
+        }, marker)
+    end
+    
+    local smokePart = make("Part", {
+        Name = "PegasusSmoke",
+        Size = Vector3.new(0.1, 0.1, 0.1),
+        Transparency = 1,
+        CFrame = root.CFrame * CFrame.new(0, -1, 0),
+    }, folder)
+    prepare(smokePart)
+    weld(root, smokePart)
+    
+    make("Smoke", {
+        Enabled = true,
+        Color = Color3.fromRGB(15, 15, 15),
+        Opacity = 0.6,
+        RiseVelocity = -3,
+        Size = 4,
+    }, smokePart)
+end
+
+-- Sitting pose while riding
+local function playSit(humanoid)
+    local animator = humanoid:FindFirstChildOfClass("Animator")
+    if not animator then return nil end
+
+    local animation = Instance.new("Animation")
+    animation.AnimationId =
+        humanoid.RigType == Enum.HumanoidRigType.R6
+        and "rbxassetid://178130996"
+        or "rbxassetid://2506281703"
+
+    local success, track = pcall(function()
+        return animator:LoadAnimation(animation)
+    end)
+    if not success then return nil end
+
+    track.Priority = Enum.AnimationPriority.Action
+    track.Looped = true
+    track:Play()
+    return track
+end
+
+-- A weld that can be flapped around a hinge point
+local function addWing(wings, root, part, side, hinge)
+    local offset = root.CFrame:ToObjectSpace(part.CFrame)
+    local joint = make("Weld", {
+        Part0 = root,
+        Part1 = part,
+        C0 = offset,
+    }, part)
+
+    table.insert(wings, {
+        Joint = joint,
+        Base = offset,
+        Side = side,
+        Hinge = CFrame.new(hinge),
+    })
+end
+
+-- Feather wings, used when the Pegasus model has no separate wing parts
+local function buildWings(wings, folder, root)
+    for _, side in ipairs({-1, 1}) do
+        local hinge = Vector3.new(side * 1.1, -1.2, 0.4)
+
+        for i = 1, 7 do
+            local length = 4.2 - i * 0.35
+            local feather = make("Part", {
+                Name = "PegasusFeather",
+                Size = Vector3.new(1, 0.18, length),
+                CFrame = root.CFrame * CFrame.new(
+                    side * (1.1 + i * 0.8),
+                    -1.2 - i * 0.03,
+                    0.4 + i * 0.18
+                ),
+                Color = Color3.fromRGB(245, 245, 255),
+                Material = Enum.Material.SmoothPlastic,
+            }, folder)
+            prepare(feather)
+            addWing(wings, root, feather, side, hinge)
+        end
+    end
+end
+
+-- Pegasus riding system with flapping wings
+local function startPegasusFlight(state, gear, character, humanoid, root, tool, template)
+    local folder = make("Folder", {Name = "ActivePegasus"}, effects)
+    
+    -- HIDE ALL parts of the held pegasus including wings
+    local heldParts = {}
+    for _, part in ipairs(tool:GetDescendants()) do
+        if part:IsA("BasePart") then
+            heldParts[part] = part.LocalTransparencyModifier
+            part.LocalTransparencyModifier = 1  -- Hide ALL parts
+        end
+    end
+    
+    local ride = template:Clone()
+    ride.Name = "GEARSRidingPegasus"
+    ride:ScaleTo(CONFIG.PegasusRideScale)
+    ride:PivotTo(root.CFrame)
+
+    -- Put the Pegasus back right under the seat
+    local boxCF, boxSize = ride:GetBoundingBox()
+    local current = root.CFrame:PointToObjectSpace(boxCF.Position)
+    local wanted = Vector3.new(
+        0,
+        -(1 + boxSize.Y * CONFIG.PegasusSeatDepth),
+        0
+    )
+    ride:PivotTo(
+        ride:GetPivot() + root.CFrame:VectorToWorldSpace(wanted - current)
+    )
+
+    local wings = {}
+    for _, part in ipairs(ride:GetDescendants()) do
+        if part:IsA("BasePart") then
+            prepare(part)
+            local name = (part:GetAttribute("OriginalName") or ""):lower()
+
+            if name:find("wing") then
+                local x = root.CFrame:PointToObjectSpace(part.Position).X
+                local side = x >= 0 and 1 or -1
+                local y = root.CFrame:PointToObjectSpace(part.Position).Y
+                addWing(wings, root, part, side, Vector3.new(side, y, 0))
+            else
+                weld(root, part)
+            end
+        end
+    end
+    ride.Parent = folder
+
+    if #wings == 0 then
+        buildWings(wings, folder, root)
+    end
+
+    -- Add black smoke effects
+    addBlackSmoke(folder, root, 5)
+
+    local sit = playSit(humanoid)
+    
+    local originalRotate = humanoid.AutoRotate
+    humanoid.AutoRotate = false
+    
+    local attachment = make("Attachment", {}, root)
+    local velocity = make("LinearVelocity", {
+        Attachment0 = attachment,
+        RelativeTo = Enum.ActuatorRelativeTo.World,
+        VelocityConstraintMode = Enum.VelocityConstraintMode.Vector,
+        ForceLimitsEnabled = false,
+        VectorVelocity = Vector3.zero,
+    }, root)
+    
+    local orientation = make("AlignOrientation", {
+        Attachment0 = attachment,
+        Mode = Enum.OrientationAlignmentMode.OneAttachment,
+        MaxTorque = 1000000,
+        Responsiveness = 25,
+        CFrame = root.CFrame.Rotation,
+    }, root)
+    
+    local connection
+    local cleaned = false
+    local cleanup
+    local wingTime = 0
+    local angle = 0
+    
+    cleanup = function()
+        if cleaned then return end
+        cleaned = true
+        if connection then connection:Disconnect() end
+        if sit then sit:Stop() end
+        
+        folder:Destroy()
+        velocity:Destroy()
+        orientation:Destroy()
+        attachment:Destroy()
+        
+        if humanoid.Parent then humanoid.AutoRotate = originalRotate end
+        if root.Parent then root.AssemblyLinearVelocity = Vector3.zero end
+        
+        -- Restore held pegasus visibility
+        for part, original in pairs(heldParts) do
+            if part.Parent then part.LocalTransparencyModifier = original end
+        end
+        
+        if state.Stop == cleanup then state.Stop = nil end
+    end
+    
+    connection = RunService.RenderStepped:Connect(function(dt)
+        if not alive or not root.Parent or humanoid.Health <= 0
+            or tool.Parent ~= character then
+            cleanup()
+            return
+        end
+        
+        local camera = workspace.CurrentCamera
+        local movement = humanoid.MoveDirection
+        local direction = Vector3.new(movement.X, 0, movement.Z)
+
+        -- Wings flap while you move and rest when you stop
+        local target = 0.1
+        if movement.Magnitude > 0.05 then
+            wingTime += dt
+            target = math.sin(wingTime * 9) * 0.65
+        end
+        angle += (target - angle) * math.min(1, dt * 18)
+
+        for _, wing in ipairs(wings) do
+            wing.Joint.C0 = wing.Hinge
+                * CFrame.Angles(0, 0, angle * wing.Side)
+                * wing.Hinge:Inverse()
+                * wing.Base
+        end
+        
+        if camera and direction.Magnitude > 0.01 then
+            local look = camera.CFrame.LookVector
+            local flat = Vector3.new(look.X, 0, look.Z)
+            if flat.Magnitude > 0.01 then
+                local forward = direction:Dot(flat.Unit)
+                direction += Vector3.new(
+                    0,
+                    forward * math.clamp(look.Y / flat.Magnitude, -2.5, 2.5),
+                    0
+                )
+            end
+            direction = direction.Unit * movement.Magnitude
+        end
+        
+        velocity.VectorVelocity = direction * CONFIG.FlightSpeed
+        
+        if camera then
+            local look = camera.CFrame.LookVector
+            local flat = Vector3.new(look.X, 0, look.Z)
+            if flat.Magnitude > 0.01 then
+                orientation.CFrame = CFrame.lookAt(Vector3.zero, flat.Unit)
+            end
+        end
+    end)
+    
+    return cleanup
+end
+
+local function startFlight(state, gear, character, humanoid, root, tool, template)
+    local folder = make("Folder", {Name = "ActiveFlight"}, effects)
+    local ride
+    local sit
+    local hidden = {}
+    local isCarpet = gear.Kind == "Carpet" or gear.Kind == "GoldCarpet"
+        or gear.Kind == "Sleigh"
+
+    if isCarpet or gear.Kind == "Broom" then
+        ride = template:Clone()
+        ride.Name = "GEARSFlying" .. gear.Kind
+
+        if gear.Kind == "Sleigh" then
+            ride:ScaleTo(CONFIG.SleighScale)
+            ride:PivotTo(root.CFrame)
+
+            -- Put the sleigh right under you, based on its size
+            local boxCF, boxSize = ride:GetBoundingBox()
+            local current = root.CFrame:PointToObjectSpace(boxCF.Position)
+            local wanted = Vector3.new(
+                0,
+                -(1 + boxSize.Y * CONFIG.SleighSeatDepth),
+                0
+            )
+            ride:PivotTo(
+                ride:GetPivot()
+                    + root.CFrame:VectorToWorldSpace(wanted - current)
+            )
+        else
+            local offset
+            if isCarpet then
+                ride:ScaleTo(CONFIG.CarpetScale)
+                offset = CONFIG.CarpetOffset
+            else
+                ride:ScaleTo(CONFIG.BroomScale)
+                offset = CONFIG.BroomOffset
+            end
+            ride:PivotTo(root.CFrame * offset)
+        end
+
+        for _, part in ipairs(ride:GetDescendants()) do
+            if part:IsA("BasePart") then
+                prepare(part)
+                weld(root, part)
+            end
+        end
+        ride.Parent = folder
+
+        addFlightTrails(folder, root, gear.Kind)
+        sit = playSit(humanoid)
+
+        for _, part in ipairs(tool:GetDescendants()) do
+            if part:IsA("BasePart") then
+                hidden[part] = part.LocalTransparencyModifier
+                part.LocalTransparencyModifier = 1
+            end
+        end
+    else
+        exhaust(state, true)
+    end
+
+    local originalRotate = humanoid.AutoRotate
+    humanoid.AutoRotate = false
+
+    local attachment = make("Attachment", {}, root)
+    local velocity = make("LinearVelocity", {
+        Attachment0 = attachment,
+        RelativeTo = Enum.ActuatorRelativeTo.World,
+        VelocityConstraintMode = Enum.VelocityConstraintMode.Vector,
+        ForceLimitsEnabled = false,
+        VectorVelocity = Vector3.zero,
+    }, root)
+
+    local orientation = make("AlignOrientation", {
+        Attachment0 = attachment,
+        Mode = Enum.OrientationAlignmentMode.OneAttachment,
+        MaxTorque = 1000000,
+        Responsiveness = 25,
+        CFrame = root.CFrame.Rotation,
+    }, root)
+
+    local connection
+    local cleaned = false
+    local cleanup
+
+    cleanup = function()
+        if cleaned then return end
+        cleaned = true
+        if connection then connection:Disconnect() end
+        if sit then sit:Stop() end
+
+        folder:Destroy()
+        velocity:Destroy()
+        orientation:Destroy()
+        attachment:Destroy()
+        exhaust(state, false)
+
+        if humanoid.Parent then humanoid.AutoRotate = originalRotate end
+        if root.Parent then root.AssemblyLinearVelocity = Vector3.zero end
+
+        for part, original in pairs(hidden) do
+            if part.Parent then part.LocalTransparencyModifier = original end
+        end
+        if state.Stop == cleanup then state.Stop = nil end
+    end
+
+    connection = RunService.RenderStepped:Connect(function()
+        if not alive or not root.Parent or humanoid.Health <= 0
+            or tool.Parent ~= character then
+            cleanup()
+            return
+        end
+
+        local camera = workspace.CurrentCamera
+        local movement = humanoid.MoveDirection
+        local direction = Vector3.new(movement.X, 0, movement.Z)
+
+        if camera and direction.Magnitude > 0.01 then
+            local look = camera.CFrame.LookVector
+            local flat = Vector3.new(look.X, 0, look.Z)
+            if flat.Magnitude > 0.01 then
+                local forward = direction:Dot(flat.Unit)
+                direction += Vector3.new(
+                    0,
+                    forward * math.clamp(look.Y / flat.Magnitude, -2, 2),
+                    0
+                )
+            end
+            direction = direction.Unit * movement.Magnitude
+        end
+
+        velocity.VectorVelocity = direction * CONFIG.FlightSpeed
+
+        if camera then
+            local look = camera.CFrame.LookVector
+            local flat = Vector3.new(look.X, 0, look.Z)
+            if flat.Magnitude > 0.01 then
+                orientation.CFrame = CFrame.lookAt(Vector3.zero, flat.Unit)
+            end
+        end
+    end)
+
+    return cleanup
+end
+
+local function startGrapple(state, character, humanoid, root, tool)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {character, effects}
+    params.IgnoreWater = true
+
+    local ray = mouse.UnitRay
+    local hit = workspace:Raycast(
+        ray.Origin,
+        ray.Direction * (CONFIG.GrappleRange + 50),
+        params
+    )
+
+    if not hit then say("Aim at a nearby surface") return end
+    if (hit.Position - root.Position).Magnitude > CONFIG.GrappleRange then
+        say("Surface is too far away") return end
+
+    local ancestor = hit.Instance
+    while ancestor and ancestor ~= workspace do
+        if ancestor:IsA("Model")
+            and ancestor:FindFirstChildOfClass("Humanoid") then
+            say("Aim at the map, not players")
+            return
+        end
+        ancestor = ancestor.Parent
+    end
+
+    local hitPart = hit.Instance
+    local localPoint = hitPart:IsA("BasePart")
+        and hitPart.CFrame:PointToObjectSpace(hit.Position)
+
+    local anchor = make("Part", {
+        Name = "GrappleAnchor",
+        Size = Vector3.new(0.2, 0.2, 0.2),
+        Transparency = 1,
+        Anchored = true,
+        CanCollide = false,
+        CanTouch = false,
+        CanQuery = false,
+        Position = hit.Position,
+    }, effects)
+
+    local endpoint = make("Attachment", {}, anchor)
+    local handle = tool:FindFirstChild("Handle") or root
+    local startpoint = make("Attachment", {}, handle)
+    local beam = make("Beam", {
+        Attachment0 = startpoint,
+        Attachment1 = endpoint,
+        FaceCamera = true,
+        Width0 = 0.09,
+        Width1 = 0.09,
+        Color = ColorSequence.new(COLORS.Accent),
+    }, handle)
+
+    local attachment = make("Attachment", {}, root)
+    local velocity = make("LinearVelocity", {
+        Attachment0 = attachment,
+        RelativeTo = Enum.ActuatorRelativeTo.World,
+        VelocityConstraintMode = Enum.VelocityConstraintMode.Vector,
+        ForceLimitsEnabled = false,
+        VectorVelocity = Vector3.zero,
+    }, root)
+
+    local started = os.clock()
+    local lastPosition = root.Position
+    local stalled = 0
+    local connection
+    local cleaned = false
+    local cleanup
+
+    cleanup = function()
+        if cleaned then return end
+        cleaned = true
+        if connection then connection:Disconnect() end
+        velocity:Destroy()
+        attachment:Destroy()
+        beam:Destroy()
+        startpoint:Destroy()
+        anchor:Destroy()
+        if root.Parent then root.AssemblyLinearVelocity = Vector3.zero end
+        if state.Stop == cleanup then state.Stop = nil end
+    end
+
+    connection = RunService.Heartbeat:Connect(function(dt)
+        if not alive or not root.Parent or humanoid.Health <= 0
+            or tool.Parent ~= character or not hitPart.Parent then
+            cleanup()
+            return
+        end
+
+        local target = localPoint
+            and hitPart.CFrame:PointToWorldSpace(localPoint)
+            or hit.Position
+        anchor.Position = target
+
+        local delta = target - root.Position
+        if delta.Magnitude <= 4
+            or os.clock() - started >= CONFIG.GrappleTimeout then
+            cleanup()
+            say("Hook released")
+            return
+        end
+
+        if (root.Position - lastPosition).Magnitude < 0.025 then
+            stalled += dt
+        else
+            stalled = 0
+        end
+        lastPosition = root.Position
+
+        if stalled > 0.75 then
+            cleanup()
+            say("Hook released\nPath blocked")
+            return
+        end
+
+        velocity.VectorVelocity =
+            delta.Unit * math.min(CONFIG.GrappleSpeed, delta.Magnitude * 8)
+    end)
+
+    say("Grappling\nClick to release")
+    return cleanup
+end
+
+-- HAIR BLOWER: orbs behind you push you where the camera points
+local function startBlower(state, character, humanoid, root, tool)
+    local connection
+    local cleaned = false
+    local cleanup
+    local timer = 0
+    local random = Random.new()
+
+    local function aim()
+        local camera = workspace.CurrentCamera
+        return camera and camera.CFrame.LookVector or root.CFrame.LookVector
+    end
+
+    local function spawnOrb(look)
+        local size = random:NextNumber(0.35, 0.7)
+
+        local orb = make("Part", {
+            Name = "BlowerOrb",
+            Shape = Enum.PartType.Ball,
+            Size = Vector3.new(size, size, size),
+            Position = root.Position - look * 2.5,
+            Anchored = true,
+            CanCollide = false,
+            CanTouch = false,
+            CanQuery = false,
+            CastShadow = false,
+            Material = Enum.Material.Neon,
+            Color = Color3.fromRGB(190, 235, 255),
+            Transparency = 0.45,
+        }, effects)
+
+        local spread = Vector3.new(
+            random:NextNumber(-3, 3),
+            random:NextNumber(-3, 3),
+            random:NextNumber(-3, 3)
+        )
+
+        TweenService:Create(orb, TweenInfo.new(0.5), {
+            Position = orb.Position - look * 12 + spread,
+            Size = orb.Size * 1.8,
+            Transparency = 1,
+        }):Play()
+
+        task.delay(0.55, function()
+            orb:Destroy()
+        end)
+    end
+
+    cleanup = function()
+        if cleaned then return end
+        cleaned = true
+        if connection then connection:Disconnect() end
+        if root.Parent then
+            root.AssemblyLinearVelocity = root.AssemblyLinearVelocity * 0.3
+        end
+        if state.Stop == cleanup then state.Stop = nil end
+    end
+
+    connection = RunService.Heartbeat:Connect(function(dt)
+        if not alive or not root.Parent or humanoid.Health <= 0
+            or tool.Parent ~= character then
+            cleanup()
+            return
+        end
+
+        local look = aim()
+
+        -- Leave the ground when aiming up
+        if look.Y > 0.15 then
+            humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
+        end
+        root.AssemblyLinearVelocity = look * CONFIG.BlowerSpeed
+
+        timer += dt
+        if timer >= CONFIG.BlowerOrbRate then
+            timer = 0
+            spawnOrb(look)
+        end
+    end)
+
+    say("Blower ON\nClick to turn off")
+    return cleanup
+end
+
+-- UMBRELLA: go fast in the air and jump again mid-air (you still fall)
+local function startUmbrella(state, character, humanoid, root, tool)
+    local lastJump = 0
+    local jumpConnection
+    local connection
+    local cleaned = false
+    local cleanup
+
+    cleanup = function()
+        if cleaned then return end
+        cleaned = true
+        if jumpConnection then jumpConnection:Disconnect() end
+        if connection then connection:Disconnect() end
+        if state.Stop == cleanup then state.Stop = nil end
+    end
+
+    jumpConnection = UIS.JumpRequest:Connect(function()
+        if os.clock() - lastJump < 0.3 or not root.Parent then return end
+        lastJump = os.clock()
+
+        if humanoid.FloorMaterial == Enum.Material.Air then
+            local current = root.AssemblyLinearVelocity
+            root.AssemblyLinearVelocity = Vector3.new(
+                current.X,
+                CONFIG.UmbrellaJump,
+                current.Z
+            )
+        end
+    end)
+
+    connection = RunService.Heartbeat:Connect(function()
+        if not alive or not root.Parent or humanoid.Health <= 0
+            or tool.Parent ~= character then
+            cleanup()
+            return
+        end
+
+        if humanoid.FloorMaterial ~= Enum.Material.Air then return end
+
+        -- Only change side speed, so gravity still brings you down
+        local move = humanoid.MoveDirection * CONFIG.UmbrellaSpeed
+        root.AssemblyLinearVelocity = Vector3.new(
+            move.X,
+            root.AssemblyLinearVelocity.Y,
+            move.Z
+        )
+    end)
+
+    return cleanup
+end
+
+-- CLOAK: your real body hides deep underground, you move a copy on screen
+local function startCloak(state, character, humanoid, root, tool)
+    local archivable = character.Archivable
+    character.Archivable = true
+    local body = character:Clone()
+    character.Archivable = archivable
+    if not body then return nil end
+
+    for _, object in ipairs(body:GetDescendants()) do
+        if object.Parent and (object:IsA("LuaSourceContainer")
+            or object:IsA("Tool") or object:IsA("ForceField")
+            or object:IsA("Highlight") or object:IsA("Sound")) then
+            object:Destroy()
+        end
+    end
+
+    local bodyHumanoid = body:FindFirstChildOfClass("Humanoid")
+    local bodyRoot = body:FindFirstChild("HumanoidRootPart")
+    if not bodyHumanoid or not bodyRoot then
+        body:Destroy()
+        return nil
+    end
+
+    body.Name = "GEARSCloakBody"
+    bodyHumanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+    bodyHumanoid.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+
+    -- Your real body must not push against the ground
+    local saved = {}
+    for _, part in ipairs(character:GetDescendants()) do
+        if part:IsA("BasePart") then
+            saved[part] = part.CanCollide
+            part.CanCollide = false
+        end
+    end
+
+    body:PivotTo(character:GetPivot())
+    body.Parent = effects
+
+    local animator = bodyHumanoid:FindFirstChildOfClass("Animator")
+        or make("Animator", {}, bodyHumanoid)
+
+    local r6 = bodyHumanoid.RigType == Enum.HumanoidRigType.R6
+    local ids = {
+        Idle = r6 and "rbxassetid://180435571" or "rbxassetid://507766666",
+        Walk = r6 and "rbxassetid://180426354" or "rbxassetid://507777826",
+        Fall = r6 and "rbxassetid://180436148" or "rbxassetid://507767968",
+    }
+
+    local tracks = {}
+    for name, id in pairs(ids) do
+        local animation = Instance.new("Animation")
+        animation.AnimationId = id
+        local success, track = pcall(function()
+            return animator:LoadAnimation(animation)
+        end)
+        if success then
+            track.Looped = true
+            tracks[name] = track
+        end
+    end
+
+    local camera = workspace.CurrentCamera
+    if camera then camera.CameraSubject = bodyHumanoid end
+
+    local currentTrack
+    local lastPivot = body:GetPivot()
+    local depth = Vector3.new(0, CONFIG.CloakDepth, 0)
+    local jumpConnection
+    local stepConnection
+    local beatConnection
+    local cleaned = false
+    local cleanup
+
+    local function sink()
+        if not bodyRoot.Parent or not root.Parent then return end
+        lastPivot = bodyRoot.CFrame
+        root.CFrame = bodyRoot.CFrame - depth
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.AssemblyAngularVelocity = Vector3.zero
+    end
+
+    cleanup = function()
+        if cleaned then return end
+        cleaned = true
+
+        if jumpConnection then jumpConnection:Disconnect() end
+        if stepConnection then stepConnection:Disconnect() end
+        if beatConnection then beatConnection:Disconnect() end
+        for _, track in pairs(tracks) do track:Stop(0) end
+
+        -- Bring your real body back where your copy was
+        if root.Parent then
+            root.CFrame = lastPivot
+            root.AssemblyLinearVelocity = Vector3.zero
+        end
+        for part, collide in pairs(saved) do
+            if part.Parent then part.CanCollide = collide end
+        end
+
+        local currentCamera = workspace.CurrentCamera
+        if currentCamera and humanoid.Parent then
+            currentCamera.CameraSubject = humanoid
+        end
+
+        body:Destroy()
+        if state.Stop == cleanup then state.Stop = nil end
+    end
+
+    jumpConnection = UIS.JumpRequest:Connect(function()
+        if bodyHumanoid.Parent then bodyHumanoid.Jump = true end
+    end)
+
+    stepConnection = RunService.Stepped:Connect(function()
+        for part in pairs(saved) do
+            if part.Parent then part.CanCollide = false end
+        end
+        sink()
+    end)
+
+    beatConnection = RunService.Heartbeat:Connect(function()
+        if not alive or not character.Parent or humanoid.Health <= 0
+            or tool.Parent ~= character or not body.Parent
+            or bodyHumanoid.Health <= 0 or not bodyRoot.Parent then
+            cleanup()
+            return
+        end
+
+        bodyHumanoid.WalkSpeed = humanoid.WalkSpeed
+        bodyHumanoid.UseJumpPower = humanoid.UseJumpPower
+        bodyHumanoid.JumpPower = humanoid.JumpPower
+        bodyHumanoid.JumpHeight = humanoid.JumpHeight
+        bodyHumanoid:Move(humanoid.MoveDirection, false)
+
+        -- Pick idle, walking or falling animation for your copy
+        local velocity = bodyRoot.AssemblyLinearVelocity
+        local speed = Vector3.new(velocity.X, 0, velocity.Z).Magnitude
+        local grounded = bodyHumanoid.FloorMaterial ~= Enum.Material.Air
+
+        local wanted = tracks.Idle
+        if not grounded then
+            wanted = tracks.Fall
+        elseif speed > 0.5 then
+            wanted = tracks.Walk
+        end
+
+        if wanted ~= currentTrack then
+            if currentTrack then currentTrack:Stop(0.15) end
+            currentTrack = wanted
+            if currentTrack then currentTrack:Play(0.15) end
+        end
+        if currentTrack == tracks.Walk then
+            currentTrack:AdjustSpeed(math.max(0.3, speed / 14))
+        end
+
+        sink()
+    end)
+
+    say("Cloak ON\nNobody can see you")
+    return cleanup
+end
+
+-- TELEPORT: click anywhere to go there
+local function teleportTo(character, humanoid, root)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {character, effects}
+    params.IgnoreWater = true
+
+    local ray = mouse.UnitRay
+    local hit = workspace:Raycast(
+        ray.Origin,
+        ray.Direction * CONFIG.TeleportRange,
+        params
+    )
+
+    if not hit then
+        say("Aim at the ground\nor a wall")
+        return
+    end
+
+    local footOffset = humanoid.HipHeight + root.Size.Y / 2
+    if humanoid.RigType == Enum.HumanoidRigType.R6 then footOffset = 3 end
+
+    local target
+    if hit.Normal.Y > 0.5 then
+        target = hit.Position + Vector3.new(0, footOffset + 0.3, 0)
+    else
+        target = hit.Position + hit.Normal * 2.5
+            + Vector3.new(0, footOffset * 0.5, 0)
+    end
+
+    local function puff(position)
+        local flash = make("Part", {
+            Shape = Enum.PartType.Ball,
+            Size = Vector3.new(2, 2, 2),
+            Position = position,
+            Anchored = true,
+            CanCollide = false,
+            CanTouch = false,
+            CanQuery = false,
+            Material = Enum.Material.Neon,
+            Color = Color3.fromRGB(190, 120, 255),
+            Transparency = 0.2,
+        }, effects)
+
+        TweenService:Create(flash, TweenInfo.new(0.4), {
+            Size = Vector3.new(8, 8, 8),
+            Transparency = 1,
+        }):Play()
+        task.delay(0.45, function() flash:Destroy() end)
+    end
+
+    puff(root.Position)
+
+    local rotation = root.CFrame - root.CFrame.Position
+    character:PivotTo(CFrame.new(target) * rotation)
+    root.AssemblyLinearVelocity = Vector3.zero
+
+    puff(target)
+    say("Teleported!")
+end
+
+local function visualBlast(position)
+    if not alive then return end
+
+    local flash = make("Part", {
+        Name = "BombFlash",
+        Shape = Enum.PartType.Ball,
+        Size = Vector3.new(1, 1, 1),
+        Position = position,
+        Anchored = true,
+        CanCollide = false,
+        CanTouch = false,
+        CanQuery = false,
+        Material = Enum.Material.Neon,
+        Color = Color3.fromRGB(255, 170, 35),
+        Transparency = 0.15,
+    }, effects)
+
+    table.insert(flashes, flash)
+    while #flashes > 16 do
+        table.remove(flashes, 1):Destroy()
+    end
+
+    TweenService:Create(flash, TweenInfo.new(0.45), {
+        Size = Vector3.new(9, 9, 9),
+        Transparency = 1,
+    }):Play()
+
+    task.delay(0.5, function()
+        flash:Destroy()
+        local index = table.find(flashes, flash)
+        if index then table.remove(flashes, index) end
+    end)
+end
+
+-- BOMB: solid right away, drops at your feet and you stand on it
+local function dropBomb(character, humanoid, root, template)
+    local bomb = template:Clone()
+    bomb.Name = "GEARSBomb"
+    local base = bomb.PrimaryPart
+
+    for _, part in ipairs(bomb:GetDescendants()) do
+        if part:IsA("BasePart") then
+            part.Anchored = true
+            part.CanQuery = true
+            part.CanCollide = true
+            part.CanTouch = false
+            part.Massless = false
+            if part ~= base then weld(base, part) end
+        end
+    end
+
+    local footOffset = humanoid.HipHeight + root.Size.Y / 2
+    if humanoid.RigType == Enum.HumanoidRigType.R6 then footOffset = 3 end
+
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {character}
+    params.IgnoreWater = true
+
+    local ground = workspace:Raycast(
+        root.Position,
+        Vector3.new(0, -(footOffset + 1.5), 0),
+        params
+    )
+    local bottom = ground and ground.Position.Y
+        or root.Position.Y - footOffset
+
+    local boxCF, size = bomb:GetBoundingBox()
+    local relativeBox = bomb:GetPivot():ToObjectSpace(boxCF)
+    local target = CFrame.new(
+        root.Position.X,
+        bottom + size.Y / 2,
+        root.Position.Z
+    )
+    bomb:PivotTo(target * relativeBox:Inverse())
+
+    -- Move you on top first, so the solid bomb does not fling you
+    character:PivotTo(
+        character:GetPivot() + Vector3.new(0, size.Y + 0.1, 0)
+    )
+    bomb.Parent = effects
+
+    table.insert(bombs, bomb)
+    while #bombs > CONFIG.MaxBombs do
+        table.remove(bombs, 1):Destroy()
+    end
+
+    local function explode()
+        if not alive or not bomb.Parent then return end
+        local position = base.Position
+        bomb:Destroy()
+
+        local index = table.find(bombs, bomb)
+        if index then table.remove(bombs, index) end
+        visualBlast(position)
+    end
+
+    task.delay(CONFIG.BombHoldTime, function()
+        if not alive or not bomb.Parent then return end
+        task.delay(CONFIG.BombFuse, explode)
+
+        -- On the ground it stays still; in the air it falls, then stays still
+        if ground then return end
+
+        for _, part in ipairs(bomb:GetDescendants()) do
+            if part:IsA("BasePart") then part.Anchored = false end
+        end
+
+        task.wait(0.3)
+        while alive and bomb.Parent
+            and base.AssemblyLinearVelocity.Magnitude > 0.5 do
+            task.wait(0.1)
+        end
+
+        if bomb.Parent then
+            for _, part in ipairs(bomb:GetDescendants()) do
+                if part:IsA("BasePart") then part.Anchored = true end
+            end
+        end
+    end)
+end
+
+-- TROWEL: build a brick wall where you click, no cooldown
+local function buildWall(character, root)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {character, effects}
+    params.IgnoreWater = true
+
+    local ray = mouse.UnitRay
+    local hit = workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
+
+    local look = root.CFrame.LookVector
+    local forward = Vector3.new(look.X, 0, look.Z)
+    forward = forward.Magnitude > 0.01 and forward.Unit
+        or Vector3.new(0, 0, -1)
+
+    local position = hit and hit.Position
+    local flat = position and (position - root.Position)
+        * Vector3.new(1, 0, 1)
+
+    if not position
+        or (position - root.Position).Magnitude > CONFIG.TrowelRange
+        or flat.Magnitude < 4 then
+        position = root.Position + forward * 8 - Vector3.new(0, 3, 0)
+    end
+
+    local direction = (position - root.Position) * Vector3.new(1, 0, 1)
+    direction = direction.Magnitude > 0.01 and direction.Unit or forward
+    local base = CFrame.lookAt(position, position + direction)
+
+    local wall = make("Folder", {Name = "BrickWall"}, builds)
+    table.insert(walls, wall)
+    while #walls > CONFIG.MaxWalls do
+        table.remove(walls, 1):Destroy()
+    end
+
+    task.spawn(function()
+        local brickColors = {
+            BrickColor.new("Bright red"),
+            BrickColor.new("Bright blue"),
+            BrickColor.new("Bright yellow"),
+        }
+
+        for row = 1, 5 do
+            for column = 1, 4 do
+                if not alive or not wall.Parent then return end
+
+                local shift = row % 2 == 0 and 1 or -1
+                make("Part", {
+                    Name = "Brick",
+                    Size = Vector3.new(4, 1.2, 2),
+                    CFrame = base * CFrame.new(
+                        (column - 2.5) * 4 + shift,
+                        0.6 + (row - 1) * 1.2,
+                        0
+                    ),
+                    Anchored = true,
+                    CanCollide = true,
+                    BrickColor = brickColors[(row - 1) % 3 + 1],
+                    Material = Enum.Material.Plastic,
+                    TopSurface = Enum.SurfaceType.Studs,
+                }, wall)
+                task.wait(0.04)
+            end
+        end
+    end)
+
+    task.delay(CONFIG.BrickLifetime, function()
+        local index = table.find(walls, wall)
+        if index then table.remove(walls, index) end
+        wall:Destroy()
+    end)
+
+    say("Wall built!")
+end
+
+-- ARM POSES: drink, eat and throw animations that move your right arm
+local function smooth(x)
+    x = math.clamp(x, 0, 1)
+    return x * x * (3 - 2 * x)
+end
+
+local function mix(a, b, k)
+    return {
+        a[1] + (b[1] - a[1]) * k,
+        a[2] + (b[2] - a[2]) * k,
+        a[3] + (b[3] - a[3]) * k,
+    }
+end
+
+local function armMotors(character, humanoid)
+    if humanoid.RigType == Enum.HumanoidRigType.R6 then
+        local torso = character:FindFirstChild("Torso")
+        return torso and torso:FindFirstChild("Right Shoulder"), nil
+    end
+
+    local upper = character:FindFirstChild("RightUpperArm")
+    local lower = character:FindFirstChild("RightLowerArm")
+    return upper and upper:FindFirstChild("RightShoulder"),
+        lower and lower:FindFirstChild("RightElbow")
+end
+
+-- Turn a joint so its limb points in a world direction
+local function limbTransform(motor, part0CFrame, worldDirection)
+    local frame = (part0CFrame * motor.C0).Rotation
+    local current = motor.C1.Rotation:Inverse() * Vector3.new(0, -1, 0)
+    local target = frame:VectorToObjectSpace(worldDirection)
+
+    local dot = current:Dot(target)
+    local axis = current:Cross(target)
+
+    if axis.Magnitude < 1e-4 then
+        if dot > 0 then return CFrame.identity end
+        axis = current:Cross(Vector3.xAxis)
+        if axis.Magnitude < 1e-4 then axis = current:Cross(Vector3.zAxis) end
+        return CFrame.fromAxisAngle(axis.Unit, math.pi)
+    end
+
+    return CFrame.fromAxisAngle(
+        axis.Unit,
+        math.acos(math.clamp(dot, -1, 1))
+    )
+end
+
+local function playArm(character, humanoid, root, duration, poseAt, onFrame)
+    if armBusy then return false end
+
+    local shoulder, elbow = armMotors(character, humanoid)
+    if not shoulder or not shoulder.Part0 then return false end
+
+    armBusy = true
+    local r6 = humanoid.RigType == Enum.HumanoidRigType.R6
+    local started = os.clock()
+    local connection
+
+    local function direction(v)
+        return (root.CFrame.LookVector * v[1]
+            + Vector3.yAxis * v[2]
+            + root.CFrame.RightVector * v[3]).Unit
+    end
+
+    connection = RunService.RenderStepped:Connect(function()
+        local passed = os.clock() - started
+
+        if not alive or passed >= duration or not character.Parent
+            or not shoulder.Parent then
+            connection:Disconnect()
+            armBusy = false
+            return
+        end
+
+        local weight, upper, lower = poseAt(passed, r6)
+
+        local shoulderPose = limbTransform(
+            shoulder, shoulder.Part0.CFrame, direction(upper)
+        )
+        shoulder.Transform =
+            shoulder.Transform:Lerp(shoulderPose, weight)
+
+        if elbow and elbow.Part0 then
+            local upperArm = shoulder.Part0.CFrame * shoulder.C0
+                * shoulder.Transform * shoulder.C1:Inverse()
+            local elbowPose = limbTransform(
+                elbow, upperArm, direction(lower)
+            )
+            elbow.Transform = elbow.Transform:Lerp(elbowPose, weight)
+        end
+
+        if onFrame then onFrame(passed) end
+    end)
+
+    return true
+end
+
+-- The bottle or food goes up to your mouth
+local function mouthPose(duration, bites)
+    return function(t, r6)
+        local envelope = smooth(math.min(t / 0.35, (duration - t) / 0.35))
+        local weight = envelope
+        if bites then
+            weight = envelope * (0.7 + 0.3 * math.sin(t * 10))
+        end
+
+        local tilt = smooth((t - 0.5) / 0.4) * (1 - smooth((t - duration + 0.5) / 0.3))
+        local upper = r6 and {0.45, 0.55, -0.55} or {0.8, 0.1, -0.35}
+        local lower = {-0.15 - tilt * 0.35, 0.75 + tilt * 0.2, -0.55}
+        return weight, upper, lower
+    end
+end
+
+local function throwPose(duration)
+    return function(t, r6)
+        local windUp = r6 and {-0.35, 0.9, 0.15} or {-0.5, 0.9, 0.1}
+        local release = r6 and {0.9, 0.3, 0} or {0.85, 0.25, 0}
+        local lowerWind = {-0.9, 0.4, 0}
+        local lowerRelease = {0.95, 0.1, 0}
+
+        if t < 0.25 then
+            return smooth(t / 0.25), windUp, lowerWind
+        elseif t < 0.4 then
+            local k = smooth((t - 0.25) / 0.15)
+            return 1, mix(windUp, release, k), mix(lowerWind, lowerRelease, k)
+        end
+
+        local weight = smooth((duration - t) / (duration - 0.4))
+        return weight, release, lowerRelease
+    end
+end
+
+-- BOOSTS: speed (cola, pizza) and jump (burger, pizza)
+local function toolHeld(character, kinds)
+    for index, state in ipairs(states) do
+        if kinds[GEARS[index].Kind]
+            and state.Tool and state.Tool.Parent == character then
+            return true
+        end
+    end
+    return false
+end
+
+local function baseSpeed(humanoid)
+    return toolHeld(humanoid.Parent, {Speed = true, Spevity = true})
+        and CONFIG.Speed or StarterPlayer.CharacterWalkSpeed
+end
+
+local function setJump(humanoid, multiplier)
+    if humanoid.UseJumpPower then
+        humanoid.JumpPower = StarterPlayer.CharacterJumpPower * multiplier
+    else
+        humanoid.JumpHeight = StarterPlayer.CharacterJumpHeight * multiplier
+    end
+end
+
+local function endCola()
+    if colaUntil == 0 then return end
+    colaUntil = 0
+    colaApplied = nil
+
+    if colaHumanoid and colaHumanoid.Parent then
+        colaHumanoid.WalkSpeed = baseSpeed(colaHumanoid)
+    end
+end
+
+local function endJump()
+    if jumpUntil == 0 then return end
+    jumpUntil = 0
+
+    if jumpHumanoid and jumpHumanoid.Parent
+        and not toolHeld(jumpHumanoid.Parent, {DoubleGravity = true}) then
+        setJump(jumpHumanoid, 1)
+    end
+end
+
+connect(RunService.Heartbeat, function()
+    if colaUntil ~= 0 then
+        if not colaHumanoid or not colaHumanoid.Parent
+            or colaHumanoid.Health <= 0 then
+            colaUntil = 0
+            colaApplied = nil
+        elseif os.clock() >= colaUntil then
+            endCola()
+            say("Speed boost is gone")
+        else
+            local wanted = baseSpeed(colaHumanoid) * colaMultiplier
+            if colaHumanoid.WalkSpeed ~= wanted or colaApplied ~= wanted then
+                colaApplied = wanted
+                colaHumanoid.WalkSpeed = wanted
+            end
+        end
+    end
+
+    if jumpUntil ~= 0 then
+        if not jumpHumanoid or not jumpHumanoid.Parent
+            or jumpHumanoid.Health <= 0 then
+            jumpUntil = 0
+        elseif os.clock() >= jumpUntil then
+            endJump()
+            say("Jump boost is gone")
+        elseif not toolHeld(jumpHumanoid.Parent, {DoubleGravity = true}) then
+            setJump(jumpHumanoid, jumpMultiplier)
+        end
+    end
+end)
+
+local function giveSpeed(humanoid, multiplier, seconds)
+    colaHumanoid = humanoid
+    colaMultiplier = multiplier
+    colaUntil = os.clock() + seconds
+end
+
+local function giveJump(humanoid, multiplier, seconds)
+    jumpHumanoid = humanoid
+    jumpMultiplier = multiplier
+    jumpUntil = os.clock() + seconds
+end
+
+-- BLOXY COLA: drink it, then 2x speed
+local function drinkCola(state, character, humanoid, root, tool)
+    if state.Drinking then return end
+
+    if not playArm(
+        character, humanoid, root, CONFIG.DrinkTime,
+        mouthPose(CONFIG.DrinkTime, false)
+    ) then
+        return
+    end
+
+    state.Drinking = true
+    say("Drinking...")
+
+    task.delay(CONFIG.DrinkTime, function()
+        state.Drinking = false
+
+        if not alive or not state.Enabled or humanoid.Health <= 0
+            or tool.Parent ~= character then
+            return
+        end
+
+        giveSpeed(humanoid, CONFIG.ColaMultiplier, CONFIG.ColaDuration)
+        say("2x speed for "
+            .. CONFIG.ColaDuration .. " seconds!")
+    end)
+end
+
+-- BURGER and PIZZA: eat them for boosts
+local function eatFood(state, kind, character, humanoid, root, tool)
+    if state.Drinking then return end
+
+    if not playArm(
+        character, humanoid, root, CONFIG.EatTime,
+        mouthPose(CONFIG.EatTime, true)
+    ) then
+        return
+    end
+
+    state.Drinking = true
+    say("Eating...")
+
+    task.delay(CONFIG.EatTime, function()
+        state.Drinking = false
+
+        if not alive or not state.Enabled or humanoid.Health <= 0
+            or tool.Parent ~= character then
+            return
+        end
+
+        if kind == "Burger" then
+            giveJump(
+                humanoid, CONFIG.BurgerJumpMultiplier, CONFIG.BurgerDuration
+            )
+            say("Jump boost for "
+                .. CONFIG.BurgerDuration .. " seconds!")
+        else
+            giveSpeed(
+                humanoid, CONFIG.PizzaSpeedMultiplier, CONFIG.PizzaDuration
+            )
+            giveJump(
+                humanoid, CONFIG.PizzaJumpMultiplier, CONFIG.PizzaDuration
+            )
+            say("Speed + jump boost for "
+                .. CONFIG.PizzaDuration .. " seconds!")
+        end
+    end)
+end
+
+-- TOMATO: splash like a real tomato
+local function splash(result)
+    local position = result.Position
+    local normal = result.Normal
+    local random = Random.new()
+
+    -- Red burst
+    local emitterPart = make("Part", {
+        Size = Vector3.new(0.2, 0.2, 0.2),
+        CFrame = CFrame.lookAt(position + normal * 0.1, position + normal * 2),
+        Anchored = true,
+        CanCollide = false,
+        CanTouch = false,
+        CanQuery = false,
+        Transparency = 1,
+    }, effects)
+
+    local emitter = make("ParticleEmitter", {
+        Rate = 0,
+        EmissionDirection = Enum.NormalId.Front,
+        Color = ColorSequence.new(
+            Color3.fromRGB(215, 30, 25),
+            Color3.fromRGB(150, 15, 15)
+        ),
+        Size = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.9),
+            NumberSequenceKeypoint.new(1, 0.2),
+        }),
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0),
+            NumberSequenceKeypoint.new(0.7, 0.1),
+            NumberSequenceKeypoint.new(1, 1),
+        }),
+        Lifetime = NumberRange.new(0.4, 0.9),
+        Speed = NumberRange.new(10, 26),
+        SpreadAngle = Vector2.new(70, 70),
+        Acceleration = Vector3.new(0, -70, 0),
+        LightEmission = 0,
+        Drag = 1,
+    }, emitterPart)
+    emitter:Emit(45)
+    task.delay(1.2, function() emitterPart:Destroy() end)
+
+    -- Splat that stays for a while
+    local function addSplat(center, width)
+        local splat = make("Part", {
+            Name = "TomatoSplat",
+            Shape = Enum.PartType.Cylinder,
+            Size = Vector3.new(0.12, width, width),
+            CFrame = CFrame.lookAt(center, center + normal)
+                * CFrame.Angles(0, math.rad(90), 0),
+            Color = COLORS.Tomato,
+            Material = Enum.Material.SmoothPlastic,
+            Massless = true,
+            CanCollide = false,
+            CanTouch = false,
+            CanQuery = false,
+        }, effects)
+
+        -- Sticks to players, bots, NPCs and moving parts
+        make("WeldConstraint", {
+            Part0 = result.Instance,
+            Part1 = splat,
+        }, splat)
+
+        task.delay(CONFIG.SplatLifetime - 2, function()
+            if splat.Parent then
+                TweenService:Create(splat, TweenInfo.new(2), {
+                    Transparency = 1,
+                }):Play()
+            end
+        end)
+        task.delay(CONFIG.SplatLifetime, function()
+            splat:Destroy()
+        end)
+    end
+
+    addSplat(position + normal * 0.06, random:NextNumber(3, 4.5))
+
+    -- Small drops around it when it lands on the ground
+    if normal.Y > 0.8 then
+        local frame = CFrame.lookAt(position, position + normal)
+        for _ = 1, 6 do
+            local offset = frame.RightVector * random:NextNumber(-3.5, 3.5)
+                + frame.UpVector * random:NextNumber(-3.5, 3.5)
+            addSplat(
+                position + offset + normal * 0.04,
+                random:NextNumber(0.5, 1.3)
+            )
+        end
+    end
+end
+
+local function throwTomato(state, character, humanoid, root, tool, template)
+    if os.clock() - (state.LastThrow or 0) < CONFIG.TomatoCooldown then
+        return
+    end
+
+    local released = false
+
+    local started = playArm(
+        character, humanoid, root, 0.55, throwPose(0.55),
+        function(passed)
+            if released or passed < 0.38 then return end
+            released = true
+
+            local params = RaycastParams.new()
+            params.FilterType = Enum.RaycastFilterType.Exclude
+            params.FilterDescendantsInstances = {character, effects}
+            params.IgnoreWater = true
+
+            local ray = mouse.UnitRay
+            local hit = workspace:Raycast(
+                ray.Origin, ray.Direction * 500, params
+            )
+            local aim = hit and hit.Position
+                or ray.Origin + ray.Direction * 200
+
+            local handle = tool:FindFirstChild("Handle") or root
+            local position = handle.Position
+            local velocity = (aim - position).Unit * CONFIG.TomatoSpeed
+                + Vector3.new(0, 8, 0)
+
+            local tomato = template:Clone()
+            tomato.Name = "GEARSTomato"
+            for _, part in ipairs(tomato:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.Anchored = true
+                    part.CanCollide = false
+                    part.CanTouch = false
+                    part.CanQuery = false
+                end
+            end
+            tomato:PivotTo(CFrame.new(position))
+            tomato.Parent = effects
+
+            local life = 0
+            local flight
+            flight = RunService.Heartbeat:Connect(function(dt)
+                life += dt
+                if not alive or life > 6 or not tomato.Parent then
+                    flight:Disconnect()
+                    tomato:Destroy()
+                    return
+                end
+
+                velocity += Vector3.new(
+                    0, -workspace.Gravity * 0.35 * dt, 0
+                )
+                local nextPosition = position + velocity * dt
+
+                local result = workspace:Raycast(
+                    position, nextPosition - position, params
+                )
+                if result then
+                    flight:Disconnect()
+                    tomato:Destroy()
+                    splash(result)
+                    return
+                end
+
+                position = nextPosition
+                tomato:PivotTo(
+                    CFrame.new(position)
+                        * CFrame.Angles(life * 9, life * 6, 0)
+                )
+            end)
+        end
+    )
+
+    if started then
+        state.LastThrow = os.clock()
+        say("Throwing!")
+    end
+end
+
+-- BODY SWAP: swap places, visual only on your screen
+local function findRoot(model)
+    return model:FindFirstChild("HumanoidRootPart")
+        or model.PrimaryPart
+        or model:FindFirstChild("Torso")
+end
+
+local function footHeight(model)
+    local humanoid = model:FindFirstChildOfClass("Humanoid")
+    local root = findRoot(model)
+    if not humanoid or not root then return 3 end
+    if humanoid.RigType == Enum.HumanoidRigType.R6 then return 3 end
+    return humanoid.HipHeight + root.Size.Y / 2
+end
+
+-- A copy of "model" shown at another place, moving like the real one
+local function makeCopy(model, offset)
+    local realRoot = findRoot(model)
+    if not realRoot then return nil end
+
+    local archivable = model.Archivable
+    model.Archivable = true
+    local clone = model:Clone()
+    model.Archivable = archivable
+    if not clone then return nil end
+
+    for _, object in ipairs(clone:GetDescendants()) do
+        if object.Parent and (object:IsA("LuaSourceContainer")
+            or object:IsA("Tool") or object:IsA("Animator")
+            or object:IsA("ForceField") or object:IsA("Highlight")
+            or object:IsA("Sound")) then
+            object:Destroy()
+        end
+    end
+
+    local cloneRoot = findRoot(clone)
+    if not cloneRoot then
+        clone:Destroy()
+        return nil
+    end
+
+    for _, part in ipairs(clone:GetDescendants()) do
+        if part:IsA("BasePart") then
+            prepare(part)
+            part.LocalTransparencyModifier = 0
+        end
+    end
+
+    local humanoid = clone:FindFirstChildOfClass("Humanoid")
+    if humanoid then
+        humanoid.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+        humanoid.EvaluateStateMachine = false
+        humanoid.RequiresNeck = false
+        humanoid.BreakJointsOnDeath = false
+    end
+
+    local goal = realRoot.CFrame + offset
+    clone:PivotTo(goal * cloneRoot.CFrame:ToObjectSpace(clone:GetPivot()))
+    clone.Name = "GEARSDisguise"
+    clone.Parent = effects
+
+    for _, part in ipairs(clone:GetDescendants()) do
+        if part:IsA("BasePart") and part ~= cloneRoot
+            and #part:GetJoints() == 0 then
+            weld(cloneRoot, part)
+        end
+    end
+    cloneRoot.Anchored = true
+
+    local pairsList = {}
+    for _, motor in ipairs(clone:GetDescendants()) do
+        if motor:IsA("Motor6D") and motor.Part1 then
+            for _, source in ipairs(model:GetDescendants()) do
+                if source:IsA("Motor6D") and source.Name == motor.Name
+                    and source.Part1
+                    and source.Part1.Name == motor.Part1.Name then
+                    table.insert(pairsList, {motor, source})
+                    break
+                end
+            end
+        end
+    end
+
+    return {
+        Clone = clone,
+        Root = cloneRoot,
+        RealRoot = realRoot,
+        Offset = offset,
+        Pairs = pairsList,
+    }
+end
+
+local function collectHidden(model, list)
+    for _, object in ipairs(model:GetDescendants()) do
+        if (object:IsA("BasePart") or object:IsA("Decal"))
+            and list[object] == nil then
+            list[object] = object.LocalTransparencyModifier
+        end
+    end
+end
+
+local function endSwap()
+    local session = swapSession
+    if not session then return end
+    swapSession = nil
+
+    pcall(function()
+        RunService:UnbindFromRenderStep("GEARSSwapMove")
+        RunService:UnbindFromRenderStep("GEARSSwapHide")
+    end)
+    session.Connection:Disconnect()
+
+    local camera = workspace.CurrentCamera
+    local humanoid = session.Character:FindFirstChildOfClass("Humanoid")
+    if camera and humanoid then
+        camera.CameraSubject = humanoid
+    end
+
+    if session.TargetHumanoid.Parent then
+        session.TargetHumanoid.DisplayDistanceType = session.NameType
+    end
+
+    for _, copy in ipairs(session.Copies) do
+        copy.Clone:Destroy()
+    end
+    for object, original in pairs(session.Hidden) do
+        if object.Parent then
+            object.LocalTransparencyModifier = original
+        end
+    end
+end
+
+local function startSwap(character, target)
+    endSwap()
+
+    local myRoot = findRoot(character)
+    local theirRoot = findRoot(target)
+    local targetHumanoid = target:FindFirstChildOfClass("Humanoid")
+    if not myRoot or not theirRoot or not targetHumanoid then return end
+
+    -- I appear at their spot, and they appear at mine
+    local apart = theirRoot.Position - myRoot.Position
+    local lift = Vector3.new(
+        0,
+        footHeight(character) - footHeight(target),
+        0
+    )
+
+    local mine = makeCopy(character, apart + lift)
+    local theirs = makeCopy(target, -apart - lift)
+    if not mine or not theirs then
+        if mine then mine.Clone:Destroy() end
+        if theirs then theirs.Clone:Destroy() end
+        say("Cannot swap\nwith that one")
+        return
+    end
+
+    local session = {
+        Character = character,
+        Target = target,
+        TargetHumanoid = targetHumanoid,
+        NameType = targetHumanoid.DisplayDistanceType,
+        Theirs = theirs,
+        Copies = {mine, theirs},
+        Hidden = {},
+    }
+    swapSession = session
+    targetHumanoid.DisplayDistanceType =
+        Enum.HumanoidDisplayDistanceType.None
+
+    session.Connection = RunService.Stepped:Connect(function()
+        for _, copy in ipairs(session.Copies) do
+            for _, pair in ipairs(copy.Pairs) do
+                pair[1].Transform = pair[2].Transform
+            end
+        end
+    end)
+
+    -- Move the copies before the camera updates
+    RunService:BindToRenderStep(
+        "GEARSSwapMove",
+        Enum.RenderPriority.Camera.Value - 1,
+        function()
+            if not character.Parent or not target.Parent
+                or targetHumanoid.Health <= 0 then
+                endSwap()
+                return
+            end
+
+            for _, copy in ipairs(session.Copies) do
+                copy.Root.CFrame = copy.RealRoot.CFrame + copy.Offset
+            end
+        end
+    )
+
+    -- Hide the real bodies after the camera updates
+    RunService:BindToRenderStep(
+        "GEARSSwapHide",
+        Enum.RenderPriority.Last.Value,
+        function()
+            collectHidden(character, session.Hidden)
+            collectHidden(target, session.Hidden)
+
+            for object in pairs(session.Hidden) do
+                if object.Parent then
+                    object.LocalTransparencyModifier = 1
+                end
+            end
+        end
+    )
+
+    local camera = workspace.CurrentCamera
+    if camera then
+        camera.CameraSubject =
+            mine.Clone:FindFirstChildOfClass("Humanoid") or mine.Root
+    end
+
+    say("Swapped places with\n" .. target.Name)
+end
+
+local function clickSwap(character)
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {character, effects}
+    params.IgnoreWater = true
+
+    local ray = mouse.UnitRay
+    local hit = workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
+
+    local model = hit and hit.Instance
+    while model and model ~= workspace do
+        if model:IsA("Model")
+            and model:FindFirstChildOfClass("Humanoid") then
+            break
+        end
+        model = model.Parent
+    end
+
+    if not model or model == workspace
+        or (swapSession and swapSession.Target == model) then
+        endSwap()
+        say("Back to your place")
+        return
+    end
+
+    startSwap(character, model)
+end
+
+-- Black outline on other players while Body Swap is ON
+local function clearOutlines()
+    for key, highlight in pairs(outlines) do
+        highlight:Destroy()
+        outlines[key] = nil
+    end
+end
+
+local function updateOutlines()
+    local on = false
+    for index, state in ipairs(states) do
+        if GEARS[index].Kind == "Swap" and state.Enabled then on = true end
+    end
+
+    if not on then
+        clearOutlines()
+        return
+    end
+
+    local present = {}
+    for _, other in ipairs(Players:GetPlayers()) do
+        local character = other.Character
+        if other ~= player and character then
+            present[other] = true
+
+            local adornee = character
+            if swapSession and swapSession.Target == character then
+                adornee = swapSession.Theirs.Clone
+            end
+
+            local highlight = outlines[other]
+            if not highlight or not highlight.Parent then
+                highlight = make("Highlight", {
+                    FillTransparency = 1,
+                    OutlineColor = Color3.new(0, 0, 0),
+                    OutlineTransparency = 0,
+                    DepthMode = Enum.HighlightDepthMode.Occluded,
+                }, effects)
+                outlines[other] = highlight
+            end
+            highlight.Adornee = adornee
+        end
+    end
+
+    for key, highlight in pairs(outlines) do
+        if not present[key] then
+            highlight:Destroy()
+            outlines[key] = nil
+        end
+    end
+end
+
+local outlineTimer = 0
+connect(RunService.Heartbeat, function(dt)
+    outlineTimer += dt
+    if outlineTimer >= 0.2 then
+        outlineTimer = 0
+        updateOutlines()
+    end
+end)
+
+-- WATERBOW: remove one water ball without touching the map's own water
+local function removeWaterBall(ball)
+    local index = table.find(waterBalls, ball)
+    if not index then return end
+    table.remove(waterBalls, index)
+
+    local terrain = workspace.Terrain
+    local materials, occupancy = terrain:ReadVoxels(ball.Region, 4)
+
+    for _, cell in ipairs(ball.Cells) do
+        local left = (waterCount[cell.Key] or 1) - 1
+        if left > 0 then
+            waterCount[cell.Key] = left
+        else
+            waterCount[cell.Key] = nil
+            if materials[cell.X][cell.Y][cell.Z] == Enum.Material.Water then
+                materials[cell.X][cell.Y][cell.Z] = Enum.Material.Air
+                occupancy[cell.X][cell.Y][cell.Z] = 0
+            end
+        end
+    end
+
+    terrain:WriteVoxels(ball.Region, 4, materials, occupancy)
+end
+
+local function clearWater()
+    while #waterBalls > 0 do
+        removeWaterBall(waterBalls[1])
+    end
+end
+
+-- WATERBOW: make a round ball of swimmable water (only fills empty air)
+local function createWaterBall(position)
+    local radius = CONFIG.WaterRadius
+    local extent = Vector3.new(radius, radius, radius)
+    local region = Region3.new(position - extent, position + extent)
+        :ExpandToGrid(4)
+
+    local terrain = workspace.Terrain
+    local materials, occupancy = terrain:ReadVoxels(region, 4)
+    local corner = region.CFrame.Position - region.Size / 2
+    local size = materials.Size
+    local cells = {}
+
+    for x = 1, size.X do
+        for y = 1, size.Y do
+            for z = 1, size.Z do
+                local center = corner
+                    + Vector3.new(x - 0.5, y - 0.5, z - 0.5) * 4
+
+                if (center - position).Magnitude <= radius then
+                    local key = math.floor(center.X / 4) .. ","
+                        .. math.floor(center.Y / 4) .. ","
+                        .. math.floor(center.Z / 4)
+
+                    if materials[x][y][z] == Enum.Material.Air
+                        or waterCount[key] then
+                        materials[x][y][z] = Enum.Material.Water
+                        occupancy[x][y][z] = 1
+                        waterCount[key] = (waterCount[key] or 0) + 1
+                        table.insert(cells, {X = x, Y = y, Z = z, Key = key})
+                    end
+                end
+            end
+        end
+    end
+
+    terrain:WriteVoxels(region, 4, materials, occupancy)
+
+    local ball = {Position = position, Region = region, Cells = cells}
+    table.insert(waterBalls, ball)
+
+    while #waterBalls > CONFIG.MaxWaterBalls do
+        removeWaterBall(waterBalls[1])
+    end
+
+    task.delay(CONFIG.WaterLifetime, function()
+        if alive then removeWaterBall(ball) end
+    end)
+end
+
+-- WATERBOW: fire a water shot to where you clicked
+local function shootWater(state, character, root, tool)
+    if os.clock() - (state.LastShot or 0) < CONFIG.WaterCooldown then return end
+    state.LastShot = os.clock()
+
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = {character, effects}
+    params.IgnoreWater = true
+
+    local ray = mouse.UnitRay
+    local direction = ray.Direction * CONFIG.WaterRange
+    local hit = workspace:Raycast(ray.Origin, direction, params)
+    local target = hit and hit.Position or ray.Origin + direction
+
+    local handle = tool:FindFirstChild("Handle") or root
+    local shot = make("Part", {
+        Name = "WaterShot",
+        Shape = Enum.PartType.Ball,
+        Size = Vector3.new(1.5, 1.5, 1.5),
+        Position = handle.Position,
+        Anchored = true,
+        CanCollide = false,
+        CanTouch = false,
+        CanQuery = false,
+        Material = Enum.Material.Neon,
+        Color = Color3.fromRGB(80, 190, 255),
+    }, effects)
+
+    local duration = math.max(
+        0.08,
+        (target - shot.Position).Magnitude / CONFIG.WaterShotSpeed
+    )
+
+    TweenService:Create(
+        shot,
+        TweenInfo.new(duration, Enum.EasingStyle.Linear),
+        {Position = target}
+    ):Play()
+
+    task.delay(duration, function()
+        shot:Destroy()
+        if alive and state.Enabled then createWaterBall(target) end
+    end)
+end
+
+-- WATERBOW: jumping inside the water gives a big boost
+local lastWaterJump = 0
+
+connect(UIS.JumpRequest, function()
+    if os.clock() - lastWaterJump < 0.8 then return end
+
+    local character = player.Character
+    local humanoid = character
+        and character:FindFirstChildOfClass("Humanoid")
+    local root = character
+        and character:FindFirstChild("HumanoidRootPart")
+    if not humanoid or not root or humanoid.Health <= 0 then return end
+
+    local inWater = false
+    for _, ball in ipairs(waterBalls) do
+        if (root.Position - ball.Position).Magnitude
+            <= CONFIG.WaterRadius + 3 then
+            inWater = true
+            break
+        end
+    end
+    if not inWater then return end
+
+    lastWaterJump = os.clock()
+
+    -- Turn swimming off briefly so the water does not slow the boost
+    humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming, false)
+    humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+
+    local current = root.AssemblyLinearVelocity
+    root.AssemblyLinearVelocity = Vector3.new(
+        current.X,
+        CONFIG.WaterJumpBoost,
+        current.Z
+    )
+
+    task.delay(0.6, function()
+        if humanoid.Parent then
+            humanoid:SetStateEnabled(Enum.HumanoidStateType.Swimming, true)
+        end
+    end)
+end)
+
+local function clearRuntime(state)
+    state.Version += 1
+    state.Loading = false
+    state.Drinking = false
+    stopEffect(state)
+    removeWorn(state)
+
+    for _, connection in ipairs(state.Connections) do
+        connection:Disconnect()
+    end
+    state.Connections = {}
+
+    local tool = state.Tool
+    state.Tool = nil
+    if tool then tool:Destroy() end
+end
+
+local function install(index, character, humanoid, root, backpack, equip)
+    local state = states[index]
+    local gear = GEARS[index]
+    if not alive or not state.Enabled or state.Tool then return end
+
+    state.Version += 1
+    local version = state.Version
+    local currentGeneration = generation
+    state.Loading = true
+    refresh()
+
+    local asset = loadAsset(gear)
+
+    if not alive or not state.Enabled or state.Version ~= version
+        or generation ~= currentGeneration
+        or player.Character ~= character or humanoid.Health <= 0 then
+        return
+    end
+
+    state.Loading = false
+    if not asset then
+        state.Enabled = false
+        say("Asset could not load:\n" .. gear.Id)
+        refresh()
+        return
+    end
+
+    local tool = createTool(gear, asset)
+    state.Tool = tool
+
+    local function bind(signal, callback)
+        table.insert(state.Connections, signal:Connect(callback))
+    end
+
+    bind(tool.Equipped, function()
+        if not alive or not state.Enabled then return end
+        lastEquipped = index
+        stopEffect(state)
+
+        if gear.Kind == "Speed" then
+            local original = colaUntil > os.clock()
+                and StarterPlayer.CharacterWalkSpeed
+                or humanoid.WalkSpeed
+            humanoid.WalkSpeed = CONFIG.Speed
+            state.Stop = function()
+                if humanoid.Parent and humanoid.WalkSpeed == CONFIG.Speed then
+                    humanoid.WalkSpeed = original
+                end
+            end
+            say("Speed Coil equipped")
+
+        elseif gear.Kind == "Gravity" or gear.Kind == "GravityBomb" then
+            local scale = gear.Kind == "GravityBomb"
+                and CONFIG.GravityBombScale or CONFIG.GravityScale
+
+            local attachment = make("Attachment", {}, root)
+            local force = make("VectorForce", {
+                Attachment0 = attachment,
+                RelativeTo = Enum.ActuatorRelativeTo.World,
+                ApplyAtCenterOfMass = true,
+            }, root)
+
+            local function update()
+                if root.Parent and force.Parent then
+                    force.Force = Vector3.new(
+                        0,
+                        root.AssemblyMass * workspace.Gravity * (1 - scale),
+                        0
+                    )
+                end
+            end
+            update()
+
+            local connection = RunService.Heartbeat:Connect(update)
+            state.Stop = function()
+                connection:Disconnect()
+                force:Destroy()
+                attachment:Destroy()
+            end
+
+            if gear.Kind == "GravityBomb" then
+                say("Gravity Bomb\nNo gravity! Jump!")
+            else
+                say("Gravity Coil equipped")
+            end
+
+        elseif gear.Kind == "Spevity" then
+            local attachment = make("Attachment", {}, root)
+            local force = make("VectorForce", {
+                Attachment0 = attachment,
+                RelativeTo = Enum.ActuatorRelativeTo.World,
+                ApplyAtCenterOfMass = true,
+            }, root)
+
+            local originalSpeed = colaUntil > os.clock()
+                and StarterPlayer.CharacterWalkSpeed
+                or humanoid.WalkSpeed
+            humanoid.WalkSpeed = CONFIG.Speed
+
+            local function update()
+                if root.Parent and force.Parent then
+                    force.Force = Vector3.new(
+                        0,
+                        root.AssemblyMass * workspace.Gravity
+                            * (1 - CONFIG.GravityScale),
+                        0
+                    )
+                end
+            end
+            update()
+
+            local connection = RunService.Heartbeat:Connect(update)
+            state.Stop = function()
+                connection:Disconnect()
+                force:Destroy()
+                attachment:Destroy()
+                if humanoid.Parent and humanoid.WalkSpeed == CONFIG.Speed then
+                    humanoid.WalkSpeed = originalSpeed
+                end
+            end
+            say("Spevity Coil equipped\nGravity + Speed boost!")
+
+        elseif gear.Kind == "DoubleGravity" then
+            -- FIXED: Apply forces to root part for proper gravity control
+            local attachment = make("Attachment", {}, root)
+            local force = make("VectorForce", {
+                Attachment0 = attachment,
+                RelativeTo = Enum.ActuatorRelativeTo.World,
+                ApplyAtCenterOfMass = true,
+            }, root)
+            
+            local originalJump = jumpUntil > os.clock()
+                and StarterPlayer.CharacterJumpPower
+                or humanoid.JumpPower
+            local originalJumpHeight = jumpUntil > os.clock()
+                and StarterPlayer.CharacterJumpHeight
+                or humanoid.JumpHeight
+            humanoid.JumpPower = CONFIG.JumpPower
+            humanoid.JumpHeight = 25 -- Higher jump height
+            
+            local function update()
+                if root.Parent and force.Parent then
+                    -- Calculate proper anti-gravity force
+                    local mass = root.AssemblyMass
+                    local gravityForce = mass * workspace.Gravity * (1 - CONFIG.DoubleGravityScale)
+                    force.Force = Vector3.new(0, gravityForce, 0)
+                end
+            end
+            update()
+
+            local connection = RunService.Heartbeat:Connect(update)
+            state.Stop = function()
+                connection:Disconnect()
+                force:Destroy()
+                attachment:Destroy()
+                if humanoid.Parent then
+                    if humanoid.JumpPower == CONFIG.JumpPower then
+                        humanoid.JumpPower = originalJump
+                    end
+                    if humanoid.JumpHeight == 25 then
+                        humanoid.JumpHeight = originalJumpHeight
+                    end
+                end
+            end
+            say("Double Gravity Coil equipped\nSuper gravity + Mega Jump!")
+
+        elseif gear.Kind == "Jetpack" then
+            wearJetpack(state, character, asset.Model)
+            say("Jetpack ready\nClick to fly")
+
+        elseif gear.Kind == "Bomb" then
+            say("Bomb ready\nClick to drop")
+
+        elseif gear.Kind == "Grapple" then
+            say("Aim at a surface\nClick to grapple")
+
+        elseif gear.Kind == "Pegasus" then
+            say("Pegasus ready to ride\nClick to fly with black smoke")
+
+        elseif gear.Kind == "Water" then
+            say("Waterbow ready\nClick to shoot water")
+
+        elseif gear.Kind == "Blower" then
+            say("Hair Blower ready\nClick to turn on")
+
+        elseif gear.Kind == "Trowel" then
+            say("Trowel ready\nClick to build")
+
+        elseif gear.Kind == "Cola" then
+            say("Bloxy Cola\nClick to drink")
+
+        elseif gear.Kind == "Tomato" then
+            say("Tomato ready\nClick to throw")
+
+        elseif gear.Kind == "Burger" then
+            say("Burger ready\nClick to eat")
+
+        elseif gear.Kind == "Pizza" then
+            say("Pizza ready\nClick to eat")
+
+        elseif gear.Kind == "Umbrella" then
+            state.Stop = startUmbrella(
+                state, character, humanoid, root, tool
+            )
+            say("Umbrella ready\nJump!")
+
+        elseif gear.Kind == "Swap" then
+            say("Body Swap ready\nClick someone")
+
+        elseif gear.Kind == "Cloak" then
+            state.Stop = startCloak(
+                state, character, humanoid, root, tool
+            )
+            if not state.Stop then
+                say("Cloak could not\nstart")
+            end
+
+        elseif gear.Kind == "Teleport" then
+            say("Teleport ready\nClick anywhere")
+
+        else
+            say(gear.Name .. " held\nClick to fly")
+        end
+    end)
+
+    bind(tool.Unequipped, function()
+        stopEffect(state)
+        removeWorn(state)
+    end)
+
+    bind(tool.Activated, function()
+        if not alive or not state.Enabled or tool.Parent ~= character
+            or humanoid.Health <= 0 or not root.Parent then
+            return
+        end
+
+        if gear.Kind == "Bomb" then
+            dropBomb(character, humanoid, root, asset.Model)
+
+        elseif gear.Kind == "Water" then
+            shootWater(state, character, root, tool)
+
+        elseif gear.Kind == "Trowel" then
+            buildWall(character, root)
+
+        elseif gear.Kind == "Cola" then
+            drinkCola(state, character, humanoid, root, tool)
+
+        elseif gear.Kind == "Burger" or gear.Kind == "Pizza" then
+            eatFood(state, gear.Kind, character, humanoid, root, tool)
+
+        elseif gear.Kind == "Tomato" then
+            throwTomato(
+                state, character, humanoid, root, tool, asset.Model
+            )
+
+        elseif gear.Kind == "Swap" then
+            clickSwap(character)
+
+        elseif gear.Kind == "Teleport" then
+            teleportTo(character, humanoid, root)
+
+        elseif gear.Kind == "Blower" then
+            if state.Stop then
+                stopEffect(state)
+                say("Blower OFF\nClick to turn on")
+            else
+                state.Stop = startBlower(
+                    state, character, humanoid, root, tool
+                )
+            end
+
+        elseif gear.Kind == "Grapple" then
+            if state.Stop then
+                stopEffect(state)
+                say("Hook released")
+            else
+                state.Stop = startGrapple(
+                    state, character, humanoid, root, tool
+                )
+            end
+
+        elseif gear.Kind == "Pegasus" then
+            if state.Stop then
+                stopEffect(state)
+                say("Pegasus ready to ride\nClick to fly")
+            else
+                state.Stop = startPegasusFlight(
+                    state, gear, character, humanoid, root, tool, asset.Model
+                )
+                say("Riding Pegasus!\nMove to flap the wings")
+            end
+
+        elseif gear.Kind == "Carpet" or gear.Kind == "GoldCarpet"
+            or gear.Kind == "Sleigh" or gear.Kind == "Jetpack"
+            or gear.Kind == "Broom" then
+          
